@@ -1,45 +1,26 @@
 #!/usr/bin/env python3
-"""Consistent hashing — minimal key remapping when nodes change."""
-import sys, hashlib, bisect
-
-class ConsistentHash:
-    def __init__(self, replicas=150):
-        self.replicas = replicas; self.ring = []; self.nodes = {}
-    def _hash(self, key):
-        return int(hashlib.sha256(key.encode()).hexdigest(), 16) % (2**32)
-    def add(self, node):
-        for i in range(self.replicas):
-            h = self._hash(f"{node}:{i}")
-            bisect.insort(self.ring, h)
-            self.nodes[h] = node
-    def remove(self, node):
-        self.ring = [h for h in self.ring if self.nodes.get(h) != node]
-        self.nodes = {h: n for h, n in self.nodes.items() if n != node}
-    def get(self, key):
-        if not self.ring: return None
-        h = self._hash(key)
-        idx = bisect.bisect_right(self.ring, h) % len(self.ring)
-        return self.nodes[self.ring[idx]]
-    def distribution(self, keys):
-        d = {}
-        for k in keys:
-            n = self.get(k)
-            d[n] = d.get(n, 0) + 1
-        return d
-
-if __name__ == "__main__":
-    ch = ConsistentHash()
-    nodes = ["server-A", "server-B", "server-C"]
-    for n in nodes: ch.add(n)
-    keys = [f"key-{i}" for i in range(10000)]
-    before = {k: ch.get(k) for k in keys}
-    dist = ch.distribution(keys)
-    print("Distribution (3 nodes, 10000 keys):")
-    for n, c in sorted(dist.items()):
-        print(f"  {n}: {c} ({c/100:.1f}%)")
-    ch.add("server-D")
-    moved = sum(1 for k in keys if ch.get(k) != before[k])
-    print(f"\nAdded server-D: {moved} keys moved ({moved/100:.1f}%)")
-    dist2 = ch.distribution(keys)
-    for n, c in sorted(dist2.items()):
-        print(f"  {n}: {c} ({c/100:.1f}%)")
+"""consistent_hash - Consistent hashing ring."""
+import sys,hashlib,bisect
+class HashRing:
+    def __init__(s,nodes=None,replicas=150):
+        s.replicas=replicas;s.ring={};s.keys=[];s.nodes=set()
+        for n in(nodes or[]):s.add(n)
+    def _hash(s,k):return int(hashlib.md5(k.encode()).hexdigest(),16)
+    def add(s,node):
+        s.nodes.add(node)
+        for i in range(s.replicas):h=s._hash(f"{node}:{i}");s.ring[h]=node;bisect.insort(s.keys,h)
+    def remove(s,node):
+        s.nodes.discard(node)
+        for i in range(s.replicas):h=s._hash(f"{node}:{i}");s.ring.pop(h,None);s.keys.remove(h)
+    def get(s,key):
+        if not s.keys:return None
+        h=s._hash(key);i=bisect.bisect(s.keys,h)%len(s.keys);return s.ring[s.keys[i]]
+    def distribution(s,n=10000):
+        from collections import Counter;c=Counter(s.get(str(i)) for i in range(n))
+        return{k:v/n for k,v in sorted(c.items())}
+if __name__=="__main__":
+    nodes=sys.argv[1:] or["node1","node2","node3"]
+    r=HashRing(nodes);print(f"Ring: {len(r.keys)} virtual nodes for {len(nodes)} nodes")
+    for key in["user:1","user:2","user:3","session:abc","order:42"]:print(f"  {key} → {r.get(key)}")
+    print("Distribution:");
+    for n,p in r.distribution().items():print(f"  {n}: {p:.1%}")
